@@ -227,8 +227,8 @@ On a GitHub Free organisation, organisation secrets are not available to private
 ## Security
 
 - **Do not switch the trigger to `pull_request_target`.** Pull requests from forks, and from Dependabot, get no secrets under `pull_request`, so both reviewers run and fail on them. `pull_request_target` would run with your secrets and a write token while the model reads the fork's content. Both workflows run only on `pull_request` and comment events, so a caller switched to `pull_request_target` gets a skipped review.
-- Claude does not review a fork's pull request, even when a maintainer comments `@claude`: claude-code-action skips it, and the pull request says Claude did not review. A maintainer's `@gemini` comment there runs with secrets and sends the fork's diff. Read the pull request before asking for a review on it.
-- Claude applies your repo's `.claude/settings.json` and `.mcp.json` as they are on the base branch. The deny list removes the shell whatever those files allow, but an MCP server you add there can still act, so add none that can write or send data out. The deny list covers the known credential locations on a runner, not every location, so on a self-hosted runner keep other credentials off the machine.
+- Claude does not review a fork's pull request, even when a maintainer comments `@claude`: claude-code-action skips it. After a comment the pull request says Claude did not review; the run a fork's own push starts has a read-only token, cannot say so there, and fails. A maintainer's `@gemini` comment there runs with secrets and sends the fork's diff. Read the pull request before asking for a review on it.
+- Claude applies your repo's `.claude/settings.json` and `.mcp.json` as they are on the base branch, or on the default branch when a person without write access opened the pull request against another branch. The deny list removes the shell whatever those files allow, but an MCP server you add there can still act, so add none that can write or send data out. The deny list covers the known credential locations on a runner, not every location, so on a self-hosted runner keep other credentials off the machine.
 - On a public repo, do not attach self-hosted runners: a fork's pull request can change a workflow file to run its own code on them.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
@@ -247,7 +247,7 @@ Releases are tags; [the tag list](https://github.com/jadedm/pr-review-workflows/
 | Symptom | Cause | Fix |
 |---|---|---|
 | The run shows 0 jobs and "workflow file issue" | The `uses:` path or tag does not exist, or the caller's YAML is invalid | Check the path and tag; parse the file with a YAML parser |
-| Review fails on a fork's or Dependabot's pull request | Those pull requests get no secrets | Expected; after reading them, comment `@gemini`, or `@claude` on Dependabot's (see Security) |
+| Review fails on a fork's or Dependabot's pull request | Those pull requests get no secrets | Expected; after reading them, comment `@gemini`, or `@claude` on Dependabot's (see Security). `@claude` needs someone with write access |
 | "Claude did not review this pull request" | claude-code-action stopped early; the run's log gives the reason | Fix what the log names, then comment `@claude` |
 | "Run Claude review" fails with `"is_error": true` and a cost of 0 | Claude Code stopped before calling the model | Read the "Claude review failed" annotation, which names the cause; for an expired or revoked token, run `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN` again |
 | The API returns 401 or 403 and the key shows blank in the log | The secret resolved to empty, usually an organisation secret on a Free plan | Set the secret on the repo |

@@ -465,7 +465,8 @@ jobs:
         # (SENSITIVE_PATHS in its restore-config.ts). When the author has no
         # write access it does the same to what npm and Bun read (tool-config.ts:
         # package.json at any depth, the rest at the root). The prompts checkout
-        # lives inside the workspace. All of these are excluded.
+        # lives inside the workspace. All of these are excluded, whoever the
+        # author is; what stops an edit to them is the deny list above.
         if: always()
         run: |
           set -euo pipefail
