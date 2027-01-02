@@ -229,7 +229,7 @@ jobs:
 
       - name: Run Claude review
         id: claude-review
-        uses: anthropics/claude-code-action@374f254f5efaf968abfe15d399fd90972e8138b9 # v1.0.251
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.claude_oauth_token }}
           # This job's token, limited to the permissions above. Without it the
@@ -242,11 +242,8 @@ jobs:
           classify_inline_comments: true
           prompt: ${{ steps.prompt.outputs.PROMPT }}
           # track_progress puts the action in tag mode, which lets Claude edit
-          # files (acceptEdits) and run git add, commit, rm and a push wrapper
-          # that accepts any branch name, all on its GitHub token. On a
-          # fork's pull request the fork's commits sit in a local branch, so
-          # the wrapper alone could push them into this repo. A reviewer has no
-          # reason to write. use_commit_signing swaps the git commands and the
+          # files and run git add, commit, rm and push through wrappers, all on
+          # its GitHub token. A reviewer has no reason to write. use_commit_signing swaps the git commands and the
           # wrapper for two GitHub file tools, and also turns off the action's
           # own auto-commit at cleanup; the deny list then removes those tools
           # and the file edit tools. Deny rules win over the action's allow list,
@@ -271,8 +268,9 @@ jobs:
           # config). Claude Code applies Read rules to Grep and Glob on a
           # best-effort basis. The prompts checkout keeps no token on disk.
           #
-          # The action also runs Claude with acceptEdits, which approves file
-          # changes without a rule naming them. A reviewer makes none, so
+          # The action also runs Claude in auto mode, or acceptEdits where that is
+          # not available. Both approve file changes without a rule naming them,
+          # and auto lets a model decide on other calls. A reviewer needs neither, so
           # --permission-mode default replaces it; the action's own flag comes
           # first and a later single-value flag wins.
           #
@@ -326,7 +324,7 @@ jobs:
         #   already logs that list itself (base-action/src/run-claude-sdk.ts).
         # Token shapes are redacted from what is printed all the same, as the
         # action's own fallback does (redactSecrets, src/github/utils/sanitizer.ts).
-        # The file is a JSON list of messages in the pinned action (v1.0.251);
+        # The file is a JSON list of messages in the pinned action (v1.0.298);
         # recheck when the pin moves.
         if: failure() && steps.claude-review.outcome == 'failure'
         env:
@@ -417,8 +415,8 @@ jobs:
         # Say so on the pull request, once per marker key (below). Its workflow validation skip, the
         # case this was written for, comes from the App token exchange and no
         # longer happens with github_token; the notice stays for any
-        # other early exit. This rests on the pinned action (v1.0.251): a run
-        # sets conclusion only on success (src/entrypoints/run.ts:315), and a
+        # other early exit. This rests on the pinned action (v1.0.298): a run
+        # sets conclusion only once Claude finished (src/entrypoints/run.ts:525), and a
         # failed run throws, turning the step red. Recheck when the pin moves.
         #
         # Claude posts as github-actions[bot] too, so login and a fixed
@@ -464,8 +462,11 @@ jobs:
         # not see the excluded paths, ignored files, or anything outside the
         # checkout. claude-code-action restores these paths from the base
         # branch on pull requests and leaves them modified on purpose
-        # (SENSITIVE_PATHS in its restore-config.ts), and the prompts checkout
-        # lives inside the workspace, so all are excluded.
+        # (SENSITIVE_PATHS in its restore-config.ts). When the author has no
+        # write access it does the same to what npm and Bun read (tool-config.ts:
+        # package.json at any depth, the rest at the root). The prompts checkout
+        # lives inside the workspace. All of these are excluded, whoever the
+        # author is; what stops an edit to them is the deny list above.
         if: always()
         run: |
           set -euo pipefail
@@ -473,7 +474,9 @@ jobs:
             ':(exclude).claude-review-action' \
             ':(exclude).claude' ':(exclude).mcp.json' ':(exclude).claude.json' \
             ':(exclude).gitmodules' ':(exclude).ripgreprc' ':(exclude).husky' \
-            ':(exclude)CLAUDE.md' ':(exclude)CLAUDE.local.md')
+            ':(exclude)CLAUDE.md' ':(exclude)CLAUDE.local.md' ':(exclude)AGENTS.md' \
+            ':(exclude).npmrc' ':(exclude)bunfig.toml' ':(exclude)node_modules' \
+            ':(exclude,glob)**/package.json')
           if [ -n "$changes" ]; then
             echo "::error::The review step changed files in the checkout; a reviewer must not write"
             printf '%s\n' "$changes"
