@@ -328,6 +328,32 @@ check("nothing beyond the inline comment tool is allowed, in either spelling",
       args.count("--allowedTools") == 1 and "--allowed-tools" not in args
       and args == '--allowedTools "mcp__github_inline_comment__create_inline_comment" ' + DENY, args[:200])
 
+print("the reviewer changed no files")
+tripwire = step_script("claude-review.yml", "Check the reviewer changed no files")
+RESTORED = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".mcp.json", ".npmrc", "bunfig.toml", "package.json", "apps/web/package.json"]
+
+
+def after_review(changed):
+    """The step's exit code when `changed` differ from the commit."""
+    work = pathlib.Path(tempfile.mkdtemp())
+    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
+    subprocess.run(git + ["init", "-q"], cwd=work, check=True)
+    for name in RESTORED + ["src/app.py", "docs/AGENTS.md"]:
+        (work / name).parent.mkdir(parents=True, exist_ok=True)
+        (work / name).write_text("pull request\n")
+    subprocess.run(git + ["add", "-A"], cwd=work, check=True)
+    subprocess.run(git + ["commit", "-qm", "head"], cwd=work, check=True)
+    for name in changed:
+        (work / name).write_text("changed\n")
+    p = subprocess.run(["bash", "-c", tripwire], cwd=work, capture_output=True, text=True)
+    shutil.rmtree(work)
+    return p.returncode
+
+
+check("files the action restores from the base branch do not fail the check", after_review(RESTORED) == 0)
+check("any other change fails it, in a file or a subfolder's AGENTS.md",
+      [after_review([f]) for f in ("src/app.py", "docs/AGENTS.md", "new.txt")] == [1, 1, 1])
+
 print("action checkout ref")
 for wf in ("claude-review.yml", "gemini-review.yml"):
     text = (REPO / ".github/workflows" / wf).read_text()
