@@ -83,7 +83,7 @@ try:
     root.mkdir(parents=True)
     for f in ("base.md", "_claude-tail.md"):
         shutil.copy(REPO / "prompts" / f, root / f)
-    compose = script(step(LINES, "Compose prompt")[1]).replace("/tmp/prompt.md", str(work / "prompt.md"))
+    compose = script(step(LINES, "Compose prompt")[1])
     env = dict(os.environ, STACK="nope", EXTRA_PROMPT="", EXTRA_PROMPT_PATH="", REPO_FULL_NAME="o/r", GH_TOKEN="x",
                PR_NUMBER="1", RUNNER_TEMP=str(work), GITHUB_OUTPUT=str(work / "out"))
     p = subprocess.run(["bash", "-c", compose], cwd=work, env=env, capture_output=True, text=True)

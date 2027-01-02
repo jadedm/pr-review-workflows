@@ -282,12 +282,14 @@ jobs:
           # large PR silently lost the rest.
           set -euo pipefail
           : "${WORK:?no run folder}"
-          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename' > "$WORK/all-changed-files.txt"
+          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename | gsub("[\r\n]"; "?")' > "$WORK/all-changed-files.txt"
+          # One line per file: a line break in a name becomes ?, so it cannot pass
+          # for two files. The next step still sends such a file's diff.
           # grep exits 1 when it keeps nothing (a lockfile-only PR); that is
           # a valid empty list, not a failure. The API call above is not
           # covered by this, so an API error still fails the step.
           { grep -v -E '\.(lock|min\.(js|css)|map|snap|png|jpg|jpeg|gif|svg|ico|woff|ttf|eot)$' "$WORK/all-changed-files.txt" || [ $? -eq 1 ]; } \
-            | { grep -v -E '(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|dist/|node_modules/|coverage/)' || [ $? -eq 1 ]; } \
+            | { grep -v -E '(^|/)(package-lock\.json$|pnpm-lock\.yaml$|yarn\.lock$|dist/|node_modules/|coverage/)' || [ $? -eq 1 ]; } \
             > "$WORK/changed-files.txt"
           echo "count=$(wc -l < "$WORK/changed-files.txt" | tr -d ' ')" >> "$GITHUB_OUTPUT"
 
@@ -510,10 +512,15 @@ jobs:
             call_chunk "${dir%/}" > "${dir%/}/log" 2>&1 &
           done
           wait  # each call wrote its own status; a missing status counts as failed
+          stop="stop-$(python3 -I -c 'import uuid; print(uuid.uuid4().hex)')"
 
           for dir in "$WORK"/review-chunks/*/; do
             echo "::group::Call $(basename "$dir"): $(cat "${dir}status" 2>/dev/null || echo failed)"
-            cat "${dir}log"
+            # A log can hold the model's reply, so nothing in it may act as a
+            # workflow command.
+            echo "::stop-commands::${stop}"
+            cat "${dir}log"; echo
+            echo "::${stop}::"
             echo "::endgroup::"
           done
 
@@ -671,7 +678,8 @@ jobs:
       - name: Notify Slack
         # always() still reports failed runs, but only once this repo's own
         # action is in .claude-review-action: before that checkout, the folder
-        # can hold the pull request's files.
+        # can hold the pull request's files. A gemini job that succeeds without
+        # a review had only skipped files to look at.
         if: always() && steps.action-checkout.outcome == 'success' && inputs.slack_notify && github.event_name == 'pull_request'
         uses: ./.claude-review-action/actions/slack-notify
         with:
@@ -680,7 +688,7 @@ jobs:
           title: ${{ github.event.pull_request.title }}
           message: |
             💎 *Gemini* reviewed PR #${{ github.event.pull_request.number }}: {title}
-            Repo: ${{ github.repository }} | Assessment: ${{ steps.post-review.outputs.assessment || 'error' }} | Issues: ${{ steps.post-review.outputs.issue_count || '?' }}
+            Repo: ${{ github.repository }} | Assessment: ${{ steps.post-review.outputs.assessment || (needs.gemini.result == 'success' && needs.gemini.outputs.artifact_id == '' && 'not_reviewed') || 'error' }} | Issues: ${{ steps.post-review.outputs.issue_count || '?' }}
             <${{ github.event.pull_request.html_url }}|View PR>
 
       - name: Remove the run folder

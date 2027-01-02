@@ -372,14 +372,14 @@ try:
     check("no count when cancelled, when Claude never ran, or with an older ref",
           not counts(cancelled=True) and not counts(conclusion="") and not counts(folder=""), condition)
     check("the prompt step takes the folder from the changes step", "          CHANGES_DIR: ${{ steps.changes.outputs.dir }}" in step("Compose prompt")[1])
-    compose = script("Compose prompt").replace("/tmp/prompt.md", str(work / "prompt.md"))
+    compose = script("Compose prompt")
     settings = dict(STACK="python", EXTRA_PROMPT="REPO NOTE", EXTRA_PROMPT_PATH="")
     p = bash(compose, CHANGES_DIR=str(changes), **settings)
-    text = (work / "prompt.md").read_text()
+    text = (temp / "prompt.md").read_text()
     at = [text.find(s) for s in ("REPO NOTE", "## The pull request's changes", f"`{changes}/files.txt`", f"`{changes}/NNNN.diff`", "## Cover every changed file")]
     check("the prompt names the index and diffs after the repo notes and before the rules", p.returncode == 0 and -1 not in at and at == sorted(at), (p.stderr, at))
     p = bash(compose, CHANGES_DIR="", **settings)
-    check("with no folder it names none", p.returncode == 0 and "## The pull request's changes" not in (work / "prompt.md").read_text(), p.stderr)
+    check("with no folder it names none", p.returncode == 0 and "## The pull request's changes" not in (temp / "prompt.md").read_text(), p.stderr)
     check("the rules ask for every diff, by the Read tool, with source line numbers, and no count of its own",
           all(s in TAIL for s in ("read every diff file the index names, in full", "Use the Read tool", "never the position in the diff file", "Do not state how many files you read")))
     denied = re.search(r'--disallowedTools "([^"]*)"', "\n".join(LINES)).group(1)

@@ -11,6 +11,7 @@ Standard library only.
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -76,7 +77,7 @@ def review(summary):
     n = sum(map(ord, summary)) % 1000  # distinct per file, so each call's log line can be told apart
     return json.dumps({"candidates": [{"content": {"parts": [{"text": text}]}, "finishReason": "STOP"}],
                        "usageMetadata": {"promptTokenCount": n, "thoughtsTokenCount": n + 1, "candidatesTokenCount": n + 2}})
-name = next((n for n in ("fail500", "timeout", "flaky429", "flaky503", "fail403", "unreadable", "badthengood", "badthen500", "badthentimeout", "badthenblocked", "badthenbusy", "busythenbad", "notjson", "slow", "fast", "plain") if f"--- {n}.py ---" in body), "plain")
+name = next((n for n in ("fail500", "timeout", "flaky429", "flaky503", "fail403", "command", "unreadable", "badthengood", "badthen500", "badthentimeout", "badthenblocked", "badthenbusy", "busythenbad", "notjson", "slow", "fast", "plain") if f"--- {n}.py ---" in body), "plain")
 if name == "fail500":
     reply(500, '{"error": {"message": "boom"}}')
 if name == "timeout":
@@ -93,6 +94,8 @@ if name == "flaky503":
         reply(503, '{"error": {"message": "unavailable"}}')
 if name == "fail403":
     reply(403, '{"error": {"code": 403, "status": "PERMISSION_DENIED"}}')
+if name == "command":
+    reply(200, json.dumps({"candidates": [{"content": {"parts": [{"text": "x\n::error::planted\n::endgroup::"}]}, "finishReason": "STOP"}]}))
 if name == "unreadable":
     reply(200, json.dumps({"candidates": [{"content": {"parts": [{"text": "not a review"}]}, "finishReason": "STOP"}]}))
 if name.startswith("badthen") or name == "busythenbad":
@@ -205,6 +208,16 @@ proc, review, cov, secs = run_calls([["unreadable.py"], ["plain.py"]])
 check("an unreadable reply beside a good one: posts, the unreadable call's files listed",
       proc.returncode == 0 and reasons(cov) == {"unreadable.py": "reply unreadable"}, cov)
 
+proc, review, cov, secs = run_calls([["command.py"], ["plain.py"]])
+log = proc.stdout.splitlines()
+at = [i for i, l in enumerate(log) if l == "::error::planted"]
+stops = [(i, l.split("::stop-commands::", 1)[1]) for i, l in enumerate(log) if l.startswith("::stop-commands::")]
+inside = lambda i: any(s < i < log.index(f"::{t}::", s) for s, t in stops)
+check("a workflow command in the model's reply sits where the runner ignores commands",
+      at and all(inside(i) for i in at) and len(stops) == 2 and re.fullmatch(r"stop-[0-9a-f]{32}", stops[0][1]), log[:20])
+proc, review, cov, secs = run_calls([["plain.py"]])
+again = re.search(r"::stop-commands::(\S+)", proc.stdout).group(1)
+check("the marker that turns commands back on differs between runs", again != stops[0][1], again)
 proc, review, cov, secs = run_calls(None)
 check("no planned calls: the step exits 0 and writes a nothing-sent review",
       proc.returncode == 0 and review == {"nothing_sent": True}, (proc.returncode, proc.stdout[-300:], proc.stderr[-300:]))

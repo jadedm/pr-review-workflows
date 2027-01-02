@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Check that the live Google Cloud sign-in rule admits the current v1 release.
 #
-#   scripts/check_vertex_wif.sh --project PROJECT_ID
+#   scripts/check_vertex_wif.sh --project PROJECT_ID [--overlap SHA]...
 #
 # Reads the provider's attributeCondition (set by setup_vertex_wif.sh) and the
 # v1 tag object and commit with git ls-remote, and checks four things: the tag
@@ -13,19 +13,29 @@
 # form, such as a hand edit, fails, since a value can appear in a CEL
 # expression without being admitted by it.
 #
+# It also fails on anything more: an older release's SHA, or a ref left from
+# --allow-ref, can still sign in. --overlap SHA (repeatable: a release's tag
+# object, and its commit) requires that SHA and its ref as well, for the time
+# between listing a new release and dropping the old one. Anything else more
+# still fails.
+#
 # Read only: one gcloud describe and one git ls-remote. Exit 0 when all four
-# hold, 1 naming each one that does not, 2 on bad arguments, and 3 when the
+# hold and nothing more is admitted, 1 naming each one that is not as it should be, 2 on bad arguments, and 3 when the
 # condition or the tag cannot be read (not signed in, no access, no provider),
 # so it never passes on a failed read. Uses the active gcloud account (set
 # CLOUDSDK_CONFIG for another profile). Run it after moving v1
 # (CONTRIBUTING.md, Releases) and after any manual edit of the provider.
 set -euo pipefail
 
-usage() { echo "usage: $0 --project PROJECT_ID" >&2; exit 2; }
-project=""
+usage() { echo "usage: $0 --project PROJECT_ID [--overlap SHA]..." >&2; exit 2; }
+project="" overlap=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) [ $# -ge 2 ] || usage; project=$2; shift 2 ;;
+    --overlap)
+      [ $# -ge 2 ] || usage
+      [[ "$2" =~ ^[0-9a-f]{40}$ ]] || { echo "--overlap takes a full commit or tag object SHA, got '$2'" >&2; usage; }
+      overlap+=("$2"); shift 2 ;;
     *) echo "unknown argument: $1" >&2; usage ;;
   esac
 done
@@ -110,11 +120,39 @@ ref_admitted refs/tags/v1 && r=ok || r=missing
 result "$r" "ref @refs/tags/v1 (callers at @v1)"
 ref_admitted "$commit" && r=ok || r=missing
 result "$r" "ref @${commit} (callers pinned by commit)"
+for o in ${overlap[@]+"${overlap[@]}"}; do
+  sha_listed "$o" && r=ok || r=missing
+  result "$r" "${o} in the SHA list (--overlap)"
+  ref_admitted "$o" && r=ok || r=missing
+  result "$r" "ref @${o} (--overlap)"
+done
+
+wanted() {  # wanted SHA: the current release's, or one --overlap names
+  local o
+  for o in "$tag_object" "$commit" ${overlap[@]+"${overlap[@]}"}; do [ "$1" = "$o" ] && return 0; done
+  return 1
+}
+extra=()
+for s in ${listed_shas[@]+"${listed_shas[@]}"}; do
+  wanted "$s" || extra+=("SHA ${s}")
+done
+refs=$(grep -oE "${w}@[A-Za-z0-9._/-]+" <<<"$condition" | sed 's/.*@//') \
+  || { echo "could not read the refs in the condition" >&2; exit 3; }
+while IFS= read -r ref; do
+  [ "$ref" = refs/tags/v1 ] || wanted "$ref" || extra+=("ref @${ref}")
+done <<<"$refs"
+for e in ${extra[@]+"${extra[@]}"}; do echo "  EXTRA    ${e}"; done
 
 echo
-if [ ${#missing[@]} -eq 0 ]; then
+if [ ${#missing[@]} -eq 0 ] && [ ${#extra[@]} -eq 0 ]; then
   echo "The sign-in rule admits the current v1."
+  [ ${#overlap[@]} -eq 0 ] || echo "It also admits the SHAs given with --overlap; drop them once nothing uses them."
   exit 0
+fi
+if [ ${#missing[@]} -eq 0 ]; then
+  echo "The sign-in rule admits more than the current v1. Rerun setup_vertex_wif.sh --apply with only" >&2
+  echo "--release-sha ${tag_object} --release-sha ${commit} (CONTRIBUTING.md, Releases)." >&2
+  exit 1
 fi
 echo "The sign-in rule does not admit the current v1 for every caller. Rerun setup_vertex_wif.sh --apply" >&2
 echo "with --release-sha ${tag_object} --release-sha ${commit} (CONTRIBUTING.md, Releases)." >&2

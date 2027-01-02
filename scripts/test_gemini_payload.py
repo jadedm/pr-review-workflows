@@ -11,6 +11,7 @@ Standard library only.
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -128,7 +129,7 @@ def sent(code, name):
 print("caps")
 c, b, cov, code = run_steps({"a.py": lines(10)}, ["a.py"], "diff --git a/a.py b/a.py\n+x\n")
 check("1 under every cap: sent, nothing left out",
-      b.returncode == 0 and sent(code, "a.py") and cov == {"omitted": [], "filtered": 0, "diff_sent": 2, "diff_total": 2, "diff_cut": False},
+      b.returncode == 0 and sent(code, "a.py") and cov == {"omitted": [], "filtered": 0, "filtered_names": [], "diff_sent": 2, "diff_total": 2, "diff_cut": False},
       (b.stderr, cov))
 
 c, b, cov, code = run_steps({"big.py": lines(3001), "ok.py": lines(3000)}, ["big.py", "ok.py"], "")
@@ -219,7 +220,15 @@ c, b, cov, code = run_steps({}, ["pnpm-lock.yaml", "logo.png"], "")
 check("16 a PR of only filtered files: count=0, no payload, step exits 0",
       c.returncode == 0 and b is None, (c.returncode, c.stderr))
 c, b, cov, code = run_steps({"a.py": lines(1)}, ["a.py", "yarn.lock", "dist/x.js"], "")
-check("17 filtered files beside a reviewed one are counted", cov["filtered"] == 2 and cov["omitted"] == [], cov)
+check("17 filtered files beside a reviewed one are counted and named",
+      cov["filtered"] == 2 and cov["filtered_names"] == ["dist/x.js", "yarn.lock"] and cov["omitted"] == [], cov)
+kept = ["src/redist/run.py", "mycoverage/a.py", "docs/yarn.lock.md"]
+skipped = ["coverage/r.js", "pkg/dist/x.js", "pkg/node_modules/y.js", "pkg/package-lock.json"]
+c, b, cov, code = run_steps({n: lines(1) for n in kept + skipped}, kept + skipped, "")
+check("17 a folder name is matched whole, at any depth, and a name that only contains one is reviewed",
+      all(sent(code, n) for n in kept) and cov["filtered_names"] == skipped, cov)
+c, b, cov, code = run_steps({n: lines(1) for n in ["a.py"]}, ["a.py"] + [f"dist/{i:03}.js" for i in range(60)], "")
+check("17 60 filtered files: all counted, 50 named", cov["filtered"] == 60 and len(cov["filtered_names"]) == 50, cov)
 c, b, cov, code = run_steps({"a.py": lines(1)}, ["a.py"], "", gh_fails=True)
 check("  a failing files API call fails the step instead of looking empty", c.returncode != 0, c.returncode)
 
@@ -336,6 +345,26 @@ check("git-quoted, spaced, Unicode, deleted and renamed paths each get their own
       and all(mark in pairs[n] for n, mark in [("q\"uote.py", "+a2"), ("ünï.py", "+b2"), ("a b/c.py", "+c2"),
                                                 ("gone \"x\".py", "-d"), ("new name.py", "+more")])
       and cov["omitted"] == [] and cov["diff_sent"] == cov["diff_total"] > 0, (sorted(pairs), cov, diff[:300]))
+
+broken = 'diff --git "a/x\\ny.py" "b/x\\ny.py"\nnew file mode 100644\n--- /dev/null\n+++ "b/x\\ny.py"\n@@ -0,0 +1 @@\n+hidden\n'
+c, b, cov, code = run_steps({"a.py": lines(1)}, ["a.py", "x?y.py"], hunk("a.py") + broken)
+check("a file whose name holds a line break still has its diff sent, and is listed",
+      "+hidden" in "".join(read_chunks("diff.txt")) and len(cov["omitted"]) == 1
+      and cov["omitted"][0]["file"] == "x\ny.py" and "only its diff was sent" in cov["omitted"][0]["reason"]
+      and cov["diff_sent"] == cov["diff_total"], (cov, read_chunks("diff.txt")))
+c, b, cov, code = run_steps({"a.py": lines(1), "x?y.py": "UNCHANGED\n"}, ["a.py", "x?y.py"], hunk("a.py") + broken)
+check("  and an unchanged file that has its listed name is not read", "UNCHANGED" not in code and "+hidden" in "".join(read_chunks("diff.txt")), code[:300])
+c, b, cov, code = run_steps({"a.py": lines(1), "x?y.py": "CHANGED\n"}, ["a.py", "x?y.py", "x?y.py"], hunk("a.py") + hunk("x?y.py") + broken)
+check("  but one the pull request changed as well is", "CHANGED" in code and "+hidden" in "".join(read_chunks("diff.txt")), code[:300])
+c, b, cov, code = run_steps({"a.py": lines(1)}, ["a.py", "dist/x?y.py"], hunk("a.py") + broken.replace("x\\ny.py", "dist/x\\ny.py"))
+check("  and one in a filtered folder is filtered", "+hidden" not in "".join(read_chunks("diff.txt")) and cov["filtered"] == 1
+      and cov["omitted"] == [], (cov, read_chunks("diff.txt")))
+c, b, cov, code = run_steps({"a.py": lines(1)}, ["a.py", "yarn.lock"], hunk("a.py") + hunk("yarn.lock"))
+check("a filtered file's diff is still not sent", "yarn.lock" not in "".join(read_chunks("diff.txt")) and cov["omitted"] == [], cov)
+name_filter = re.search(r"--jq '(\.\[\]\.filename[^']*)'", COLLECT).group(1)
+jq = subprocess.run(["jq", "-r", name_filter], input=json.dumps([{"filename": "x\ny.lock"}, {"filename": "a\r.py"}, {"filename": "b.py"}]),
+                    capture_output=True, text=True)
+check("a name with a line break is one line in the list", jq.stdout.splitlines() == ["x?y.lock", "a?.py", "b.py"], (jq.stdout, jq.stderr))
 
 shutil.rmtree(RUN["dir"], ignore_errors=True)
 print(f"\n{passed} passed, {failed} failed")
