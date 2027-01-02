@@ -174,6 +174,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     for label, args in [("no --project", ()), ("bad project id", ("--project", "Bad_Id")),
                         ("--overlap without a SHA", ("--project", "example-project-1234", "--overlap")),
+                        ("--overlap with a second line", ("--project", "example-project-1234", "--overlap", NEW_TAG + "\nx")),
                         ("--overlap with a short SHA", ("--project", "example-project-1234", "--overlap", "abc1234")),
                         ("unknown flag", ("--project", "example-project-1234", "--apply"))]:
         code, out, calls = run(args=args)

@@ -34,7 +34,7 @@ while [ $# -gt 0 ]; do
     --project) [ $# -ge 2 ] || usage; project=$2; shift 2 ;;
     --overlap)
       [ $# -ge 2 ] || usage
-      grep -qE '^[0-9a-f]{40}$' <<<"$2" || { echo "--overlap takes a full commit or tag object SHA, got '$2'" >&2; usage; }
+      [[ "$2" =~ ^[0-9a-f]{40}$ ]] || { echo "--overlap takes a full commit or tag object SHA, got '$2'" >&2; usage; }
       overlap+=("$2"); shift 2 ;;
     *) echo "unknown argument: $1" >&2; usage ;;
   esac
@@ -136,9 +136,11 @@ extra=()
 for s in ${listed_shas[@]+"${listed_shas[@]}"}; do
   wanted "$s" || extra+=("SHA ${s}")
 done
+refs=$(grep -oE "${w}@[A-Za-z0-9._/-]+" <<<"$condition" | sed 's/.*@//') \
+  || { echo "could not read the refs in the condition" >&2; exit 3; }
 while IFS= read -r ref; do
   [ "$ref" = refs/tags/v1 ] || wanted "$ref" || extra+=("ref @${ref}")
-done < <(grep -oE "${w}@[A-Za-z0-9._/-]+" <<<"$condition" | sed 's/.*@//')
+done <<<"$refs"
 for e in ${extra[@]+"${extra[@]}"}; do echo "  EXTRA    ${e}"; done
 
 echo

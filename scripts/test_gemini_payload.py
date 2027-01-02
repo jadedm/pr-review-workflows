@@ -352,6 +352,13 @@ check("a file whose name holds a line break still has its diff sent, and is list
       "+hidden" in "".join(read_chunks("diff.txt")) and len(cov["omitted"]) == 1
       and cov["omitted"][0]["file"] == "x\ny.py" and "only its diff was sent" in cov["omitted"][0]["reason"]
       and cov["diff_sent"] == cov["diff_total"], (cov, read_chunks("diff.txt")))
+c, b, cov, code = run_steps({"a.py": lines(1), "x?y.py": "UNCHANGED\n"}, ["a.py", "x?y.py"], hunk("a.py") + broken)
+check("  and an unchanged file that has its listed name is not read", "UNCHANGED" not in code and "+hidden" in "".join(read_chunks("diff.txt")), code[:300])
+c, b, cov, code = run_steps({"a.py": lines(1), "x?y.py": "CHANGED\n"}, ["a.py", "x?y.py", "x?y.py"], hunk("a.py") + hunk("x?y.py") + broken)
+check("  but one the pull request changed as well is", "CHANGED" in code and "+hidden" in "".join(read_chunks("diff.txt")), code[:300])
+c, b, cov, code = run_steps({"a.py": lines(1)}, ["a.py", "dist/x?y.py"], hunk("a.py") + broken.replace("x\\ny.py", "dist/x\\ny.py"))
+check("  and one in a filtered folder is filtered", "+hidden" not in "".join(read_chunks("diff.txt")) and cov["filtered"] == 1
+      and cov["omitted"] == [], (cov, read_chunks("diff.txt")))
 c, b, cov, code = run_steps({"a.py": lines(1)}, ["a.py", "yarn.lock"], hunk("a.py") + hunk("yarn.lock"))
 check("a filtered file's diff is still not sent", "yarn.lock" not in "".join(read_chunks("diff.txt")) and cov["omitted"] == [], cov)
 name_filter = re.search(r"--jq '(\.\[\]\.filename[^']*)'", COLLECT).group(1)

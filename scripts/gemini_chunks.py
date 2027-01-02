@@ -48,6 +48,11 @@ def lines_of(data):
     return io.BytesIO(data).readlines()
 
 
+def one_line(name):
+    """The name as the collect step lists it: each line break as ?."""
+    return name.replace("\r", "?").replace("\n", "?")
+
+
 def read_list(path):
     return [line.rstrip(b"\n").decode("utf-8", "surrogateescape") for line in lines_of(pathlib.Path(path).read_bytes())]
 
@@ -204,7 +209,12 @@ def plan(caps, work):
     changed = sorted(read_list(work / CHANGED))
     hunks = split_hunks((work / DIFF).read_bytes())
     listed = set(read_list(work / ALL_CHANGED))
-    unlisted = sorted(key for key in hunks if key is not None and key not in listed)
+    # The list holds a name with a line break under a stand-in (one_line), which
+    # says whether the file was filtered but may also be another file's name.
+    odd = [key for key in hunks if key is not None and key not in listed]
+    unlisted = sorted(key for key in odd if one_line(key) not in listed or one_line(key) in changed)
+    stand_ins = {one_line(key) for key in odd} - set(hunks)
+    changed = [name for name in changed if name not in stand_ins]
     diff_total = sum(len(lines_of(h)) for key, h in hunks.items() if key is None or key in changed or key in unlisted)
     chunks, omitted = [Chunk(caps)], []
 

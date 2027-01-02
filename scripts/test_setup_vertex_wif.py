@@ -269,7 +269,7 @@ with tempfile.TemporaryDirectory() as tmp:
     BY_HAND = [
         ("G17 someone can act as any service account in the project", dict(
             project_policy=f"{CLEAN['project_policy']}\nroles/iam.serviceAccountTokenCreator,user:someone@example.com"),
-         f"user:someone@example.com has roles/iam.serviceAccountTokenCreator on project p1, which covers {SA} (remove by hand)"),
+         f"user:someone@example.com has roles/iam.serviceAccountTokenCreator on project p1, which can reach {SA} unless a condition on it says otherwise (remove by hand)"),
         ("G18 the service account has a user-created key", dict(sa_keys="abc123"),
          f"{SA} has a user-created key abc123 (remove by hand)"),
         ("G19 the pool has another provider", dict(

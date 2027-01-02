@@ -238,7 +238,7 @@ report_extras() {
       stage) echo "  role ${role_id} is at stage ${what}, not GA" ;;
       project) echo "  ${sa} holds ${what} on project ${project}" ;;
       account) echo "  ${member} has ${what} on ${sa}" ;;
-      impersonate) echo "  ${member} has ${what} on project ${project}, which covers ${sa} (remove by hand)" ;;
+      impersonate) echo "  ${member} has ${what} on project ${project}, which can reach ${sa} unless a condition on it says otherwise (remove by hand)" ;;
       key) echo "  ${sa} has a user-created key ${what} (remove by hand)" ;;
       provider) echo "  pool ${pool} has another provider, ${what} (remove by hand)" ;;
       issuer) echo "  provider ${provider} trusts issuer ${what}, not ${issuer}" ;;
