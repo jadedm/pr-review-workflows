@@ -111,6 +111,11 @@ comment = build_comment(small, cov)
 check("a left-out file, the filtered count and a cut diff are all said", all(s in comment for s in [
     "### Not reviewed", "- `big.py` (over 3000 lines)", "2 lock, generated or binary files",
     "5,000 of the diff's 7,000 lines were reviewed"]), comment)
+named = build_comment(small, {**cov, "filtered_names": ["dist/x.js", "@team`.lock"]})
+check("skipped files are named, and their names are inert",
+      "skipped because of their name or folder: `dist/x.js`, `@team'.lock`." in named, named)
+named = build_comment(small, {**cov, "filtered": 60, "filtered_names": [f"dist/{i}.js" for i in range(50)]})
+check("skipped files past the named ones are counted", "`dist/49.js`, and 10 more." in named, named)
 check("  the section sits above the footer",
       0 <= comment.find("### Not reviewed") < comment.find("*Reviewed by Gemini*"), comment)
 hostile = {"omitted": [{"file": n, "reason": "@r [x](https://e.x)"} for n in

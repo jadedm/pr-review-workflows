@@ -155,7 +155,26 @@ with tempfile.TemporaryDirectory() as tmp:
     check("13 single quotes and no spaces (a hand-edited condition): exit 1, not the expected form",
           not_canonical(code, out), (code, out))
 
+    OLD = condition([TAG, COMMIT, NEW_TAG], ["refs/tags/v1", COMMIT, NEW_COMMIT, "refs/heads/testing"])
+    code, out, calls = run(cond=OLD)
+    extra = [l.split("EXTRA", 1)[1].strip() for l in out.splitlines() if l.startswith("  EXTRA")]
+    check("16 an older SHA and refs still admitted: exit 1, each named",
+          code == 1 and extra == [f"SHA {NEW_TAG}", f"ref @{NEW_COMMIT}", "ref @refs/heads/testing"]
+          and "admits more than the current v1" in out, (code, out))
+    P = ("--project", "example-project-1234")
+    BOTH_RELEASES = condition([TAG, COMMIT, NEW_TAG, NEW_COMMIT], ["refs/tags/v1", COMMIT, NEW_TAG, NEW_COMMIT])
+    during = (*P, "--overlap", NEW_TAG, "--overlap", NEW_COMMIT)
+    code, out, calls = run(cond=BOTH_RELEASES, args=during)
+    check("16 both releases listed, the other named by --overlap: exit 0", code == 0 and "  EXTRA" not in out, (code, out))
+    code, out, calls = run(args=during)
+    check("16 --overlap names a release that is not listed: exit 1, its SHAs and refs named",
+          code == 1 and len(missing(out)) == 4 and all(NEW_TAG in m or NEW_COMMIT in m for m in missing(out)), (code, out))
+    code, out, calls = run(cond=OLD, args=during[:-2] + ("--overlap", NEW_COMMIT))
+    check("16 --overlap does not excuse a ref it does not name", code == 1 and "EXTRA    ref @refs/heads/testing" in out, (code, out))
+
     for label, args in [("no --project", ()), ("bad project id", ("--project", "Bad_Id")),
+                        ("--overlap without a SHA", ("--project", "example-project-1234", "--overlap")),
+                        ("--overlap with a short SHA", ("--project", "example-project-1234", "--overlap", "abc1234")),
                         ("unknown flag", ("--project", "example-project-1234", "--apply"))]:
         code, out, calls = run(args=args)
         check(f"14 {label}: usage, exit 2, no call", code == 2 and "usage:" in out and calls == "", (code, out, calls))

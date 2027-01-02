@@ -17,5 +17,5 @@ Only the latest `v1` release. A caller pinned to an older tag or SHA gets a fix 
 ## Out of scope
 
 - What the model says in a review, unless it leaks a secret or posts something the comment renderer should have neutralised.
-- A caller that switches to `pull_request_target`, or allows broad commands in its own `.claude/settings.json`. The README explains why both are unsafe.
+- A caller that switches to `pull_request_target`, or adds an MCP server that can write or send data out to its own `.mcp.json`. The README explains why both are unsafe.
 - Issues in `anthropics/claude-code-action` or the Gemini API themselves. Report those upstream.

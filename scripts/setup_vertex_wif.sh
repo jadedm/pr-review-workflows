@@ -37,9 +37,17 @@
 # stage GA (--apply restores both), and any binding on the service account other
 # than roles/iam.workloadIdentityUser for a repository passed in --repos. The
 # run exits 1 while anything is listed. --prune with --apply removes it; a
-# repository dropped from --repos loses its binding this way. Only the
-# project's own policy and the service account's are read: not folder or
-# organisation grants, grants through groups, or grants on other resources. A policy
+# repository dropped from --repos loses its binding this way.
+#
+# It also lists other ways in, which --prune never removes because someone may
+# have set them up on purpose: a project-wide role that lets a member act as
+# any service account (tokenCreator, serviceAccountUser, workloadIdentityUser,
+# serviceAccountKeyAdmin), a key created for this service account, another
+# provider in the same pool (the bindings trust the pool, not one provider),
+# and a provider whose issuer is not GitHub's (--apply sets that one back).
+# Only the project's own policy and the service account's are read: not folder or
+# organisation grants, other roles that carry the same permissions (owner
+# included), grants through groups, or grants on other resources. A policy
 # that cannot be read stops the run (exit 3), never a clean report.
 #
 # Without --apply it prints what is there and what it would set. Reruns change
@@ -83,6 +91,7 @@ number=$(gcloud projects describe "$project" --format='value(projectNumber)')
 [ -n "$number" ] || { echo "no project number for ${project}" >&2; exit 1; }
 pool_name="projects/${number}/locations/global/workloadIdentityPools/${pool}"
 provider_name="${pool_name}/providers/${provider}"
+issuer="https://token.actions.githubusercontent.com"
 
 ids=()
 IFS=, read -r -a repo_list <<<"$repos"
@@ -158,12 +167,33 @@ role_extras() {
   [ "$stage" = GA ] || extras+=("stage${tab}${stage:-unset}${tab}-")
 }
 
+# Adds to extras another provider in the pool, or ours with another issuer. A
+# pool not created yet adds nothing.
+pool_extras() {
+  local pools rows name found
+  pools=$(gcloud iam workload-identity-pools list --project "$project" --location global --format='value(name)' 2>"$errf") \
+    || cannot_read "listing the workload identity pools of ${project}"
+  grep -qE "/${pool}\$" <<<"$pools" || return 0
+  rows=$(gcloud iam workload-identity-pools providers list --project "$project" --location global \
+    --workload-identity-pool "$pool" --format='csv[no-heading](name,oidc.issuerUri)' 2>"$errf") \
+    || cannot_read "listing the providers of pool ${pool}"
+  while IFS=, read -r name found; do
+    [ -n "$name" ] || continue
+    if [ "${name##*/}" != "$provider" ]; then
+      extras+=("provider${tab}${name##*/}${tab}-")
+      continue
+    fi
+    [ "${found%/}" = "$issuer" ] || extras+=("issuer${tab}${found:-none}${tab}-")
+  done <<<"$rows"
+}
+
 # Fills extras with one "kind<TAB>role or permission<TAB>member" line per
 # difference from the expected set.
 find_extras() {
   extras=()
-  local sa_found rows role member
+  local sa_found rows role member key
   role_extras
+  pool_extras
   sa_found=$(gcloud iam service-accounts list --project "$project" --filter="email=${sa}" --format='value(email)' 2>"$errf") \
     || cannot_read "listing the service accounts of ${project}"
   [ -n "$sa_found" ] || return 0
@@ -171,6 +201,10 @@ find_extras() {
     --format='csv[no-heading](bindings.role,bindings.members)' 2>"$errf") \
     || cannot_read "reading the IAM policy of ${project}"
   while IFS=, read -r role member; do
+    case "$role" in
+      roles/iam.serviceAccountTokenCreator|roles/iam.serviceAccountUser|roles/iam.workloadIdentityUser|roles/iam.serviceAccountKeyAdmin)
+        [ "$member" = "serviceAccount:${sa}" ] || extras+=("impersonate${tab}${role}${tab}${member}") ;;
+    esac
     [ "$member" = "serviceAccount:${sa}" ] || continue
     [ "$role" = "$role_name" ] && continue
     extras+=("project${tab}${role}${tab}${member}")
@@ -183,6 +217,13 @@ find_extras() {
     [ "$role" = roles/iam.workloadIdentityUser ] && is_member "$member" && continue
     extras+=("account${tab}${role}${tab}${member}")
   done <<<"$rows"
+  rows=$(gcloud iam service-accounts keys list --iam-account "$sa" --project "$project" --managed-by user \
+    --format='value(name.basename())' 2>"$errf") \
+    || cannot_read "listing the keys of ${sa}"
+  while IFS= read -r key; do
+    [ -n "$key" ] && extras+=("key${tab}${key}${tab}-")
+  done <<<"$rows"
+  return 0
 }
 
 report_extras() {
@@ -197,6 +238,10 @@ report_extras() {
       stage) echo "  role ${role_id} is at stage ${what}, not GA" ;;
       project) echo "  ${sa} holds ${what} on project ${project}" ;;
       account) echo "  ${member} has ${what} on ${sa}" ;;
+      impersonate) echo "  ${member} has ${what} on project ${project}, which covers ${sa} (remove by hand)" ;;
+      key) echo "  ${sa} has a user-created key ${what} (remove by hand)" ;;
+      provider) echo "  pool ${pool} has another provider, ${what} (remove by hand)" ;;
+      issuer) echo "  provider ${provider} trusts issuer ${what}, not ${issuer}" ;;
     esac
   done
 }
@@ -228,7 +273,7 @@ find_extras
 report_extras
 
 if [ "$apply" -ne 1 ]; then
-  [ "$prune" -eq 1 ] && [ ${#extras[@]} -gt 0 ] && echo "--prune with --apply would remove these."
+  [ "$prune" -eq 1 ] && [ ${#extras[@]} -gt 0 ] && echo "--prune with --apply would remove these, except any marked (remove by hand)."
   echo
   echo "Rerun with --apply to set it. Callers then pass:"
   echo "  workload_identity_provider: ${provider_name}"
@@ -246,10 +291,10 @@ gcloud iam workload-identity-pools describe "$pool" --project "$project" --locat
 if gcloud iam workload-identity-pools providers describe "$provider" --project "$project" --location global \
      --workload-identity-pool "$pool" > /dev/null 2>&1; then
   gcloud iam workload-identity-pools providers update-oidc "$provider" --project "$project" --location global \
-    --workload-identity-pool "$pool" --attribute-mapping "$mapping" --attribute-condition "$condition" > /dev/null
+    --workload-identity-pool "$pool" --issuer-uri "$issuer" --attribute-mapping "$mapping" --attribute-condition "$condition" > /dev/null
 else
   gcloud iam workload-identity-pools providers create-oidc "$provider" --project "$project" --location global \
-    --workload-identity-pool "$pool" --issuer-uri "https://token.actions.githubusercontent.com" \
+    --workload-identity-pool "$pool" --issuer-uri "$issuer" \
     --attribute-mapping "$mapping" --attribute-condition "$condition" > /dev/null
 fi
 gcloud iam roles describe "$role_id" --project "$project" > /dev/null 2>&1 \
@@ -285,5 +330,5 @@ echo "  workload_identity_provider: ${provider_name}"
 echo "  service_account: ${sa}"
 [ ${#extras[@]} -eq 0 ] && exit 0
 echo
-echo "Grants beyond the expected set remain. Rerun with --prune --apply to remove them." >&2
+echo "Grants beyond the expected set remain. Rerun with --prune --apply to remove them; those marked (remove by hand) stay." >&2
 exit 1

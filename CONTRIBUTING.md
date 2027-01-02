@@ -8,6 +8,7 @@ Issues and pull requests are welcome. For a question or an idea that is not yet 
 - Keep one change per pull request.
 - A new stack prompt goes in `prompts/<name>.md`. Describe the stack's conventions, not one project's: project rules belong in the caller's `extra_prompt_path` file.
 - Every third-party action stays pinned to a full commit SHA with its version in a trailing comment.
+- The Claude reviewer has no shell: `claude-review.yml` denies `Bash`, `PowerShell`, `Monitor` and `Skill` by name. Keep it that way, and add any new tool that runs commands.
 - The workflows never run code from the pull request under review, and never move to `pull_request_target`. A change that would needs an issue first.
 
 ## Tests
@@ -28,9 +29,9 @@ Conventional commit messages (`fix(gemini): ...`, `docs: ...`). The body says wh
 
 Maintainers tag releases as `v1.x.y` and move the `v1` tag to the same commit. A change that breaks callers (a removed input, a different output format) goes to a new major version instead.
 
-Each Google Cloud project that runs `gemini-review-vertex.yml` admits only listed SHAs. A caller at `@v1` reports the tag object's SHA and a caller pinned by commit reports the commit's, and moving the tag makes a new tag object. So moving `v1` takes these steps there:
+Each Google Cloud project that runs `gemini-review-vertex.yml` admits only listed SHAs. A caller at `@v1` reports the tag object's SHA and a caller pinned by commit reports the commit's, and moving the tag makes a new tag object. So moving `v1` takes these steps there, once the Tests workflow has passed on that commit and someone or something that did not write the change has reviewed it:
 
 1. Create the new `v1` locally (`git tag -a -f v1 <commit>`) and read the new tag object's SHA with `git rev-parse v1`.
 2. Rerun `scripts/setup_vertex_wif.sh --apply` with `--release-sha` for the current tag object and commit and the new ones.
-3. Push the tag.
-4. Rerun it with the new tag object and commit only. Until this step the old release can still sign in. Then run `scripts/check_vertex_wif.sh --project <id>`; it must exit 0. It reads the live condition and the pushed `v1` and names any SHA or ref that is not admitted. Run it again after any manual edit of the provider.
+3. Push the tag. `scripts/check_vertex_wif.sh --project <id> --overlap <old tag object> --overlap <old commit>` must exit 0: the condition lists both releases and nothing else.
+4. Rerun it with the new tag object and commit only. Until this step the old release can still sign in. Then run `scripts/check_vertex_wif.sh --project <id>`; it must exit 0. It reads the live condition and the pushed `v1` and names any SHA or ref that is not admitted, or that is admitted and is not the current release's. Run it again after any manual edit of the provider.

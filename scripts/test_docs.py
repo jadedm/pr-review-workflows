@@ -141,18 +141,18 @@ print("line references")
 PINNED = r"uses: {}@[0-9a-f]{{40}} # v\d+\.\d+\.\d+$"
 # The exact citation in the README, the file, the lines, and text that must be on them (a pattern for a pin).
 CITES = [
-    ("`claude-review.yml:189`", "claude-review.yml", 189, 189, "scripts/base_file.py"),
-    ("`gemini-review.yml:341`", "gemini-review.yml", 341, 341, "scripts/base_file.py"),
+    ("`claude-review.yml:193`", "claude-review.yml", 193, 193, "scripts/base_file.py"),
+    ("`gemini-review.yml:343`", "gemini-review.yml", 343, 343, "scripts/base_file.py"),
     ("`claude-review.yml:84`", "claude-review.yml", 84, 84, PINNED.format("actions/checkout")),
     ("`:100`", "claude-review.yml", 100, 100, PINNED.format("actions/checkout")),
-    ("`:228`", "claude-review.yml", 228, 228, PINNED.format("anthropics/claude-code-action")),
+    ("`:232`", "claude-review.yml", 232, 232, PINNED.format("anthropics/claude-code-action")),
     ("lines 32 to 66", "../../scripts/gemini_review_comment.py", 32, 66, 'text.replace("@", "@" + ZWSP)'),
-    ("`gemini_review_comment.py:91-127`", "../../scripts/gemini_review_comment.py", 91, 127, '"### Not reviewed"'),
-    ("`claude-review.yml:403`", "claude-review.yml", 403, 403, "Say when Claude did not review"),
-    ("`claude-review.yml:297`", "claude-review.yml", 297, 297, "Say why Claude failed"),
+    ("`gemini_review_comment.py:91-129`", "../../scripts/gemini_review_comment.py", 91, 129, '"### Not reviewed"'),
+    ("`claude-review.yml:412`", "claude-review.yml", 412, 412, "Say when Claude did not review"),
+    ("`claude-review.yml:306`", "claude-review.yml", 306, 306, "Say why Claude failed"),
     ("`claude-review.yml:112`", "claude-review.yml", 112, 112, "Write the pull request's changes to files"),
-    ("`:279`", "claude-review.yml", 279, 279, "Say what Claude did not read"),
-    ("`claude-review.yml:276-278`", "claude-review.yml", 276, 278, "--disallowedTools \"Edit,MultiEdit,Write"),
+    ("`:288`", "claude-review.yml", 288, 288, "Say what Claude did not read"),
+    ("`claude-review.yml:284-286`", "claude-review.yml", 284, 286, "--disallowedTools \"Edit,MultiEdit,Write"),
     ("`claude-review.yml:49-58`", "claude-review.yml", 49, 58, '["OWNER","MEMBER","COLLABORATOR"]'),
     ("`gemini-review.yml:90-99`", "gemini-review.yml", 90, 99, '["OWNER","MEMBER","COLLABORATOR"]'),
 ]

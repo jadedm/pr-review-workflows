@@ -92,7 +92,8 @@ def coverage_section(coverage):
     """What the review did not see, or [] when it saw everything.
 
     `coverage` comes from the payload builder: `omitted` is a list of
-    {file, reason}, `filtered` counts lock, generated and binary files, and
+    {file, reason}, `filtered` counts lock, generated and binary files,
+    `filtered_names` names the first of them, and
     `diff_sent` / `diff_total` are line counts. File names come from the pull
     request, so they are rendered like every other untrusted field.
     """
@@ -114,7 +115,13 @@ def coverage_section(coverage):
             lines.append(f"- and {len(omitted) - NAMED_LIMIT} more")
         lines.append("")
     if filtered:
-        lines += [f"{filtered} lock, generated or binary files were skipped by design.", ""]
+        named = coverage.get("filtered_names") or []
+        named = [code(n) for n in named[:NAMED_LIMIT]] if isinstance(named, list) else []
+        rest = filtered - len(named)
+        if named and rest > 0:
+            named.append(f"and {rest} more")
+        lines += [f"{filtered} lock, generated or binary files were skipped because of their name or folder"
+                  + (": " + ", ".join(named) if named else "") + ".", ""]
     if diff_cut and diff_sent < diff_total:
         lines += [f"{diff_sent:,} of the diff's {diff_total:,} lines were reviewed.", ""]
     if diff_cut and diff_sent >= diff_total:

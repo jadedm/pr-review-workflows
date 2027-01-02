@@ -296,5 +296,19 @@ p, o, posted, _ = post(verdict)
 check("a verdict carrying a newline cannot write an extra output", o.get("assessment") == "other" and o.get("issue_count") == "1", o)
 
 shutil.rmtree(base)
+print("Slack wording")
+for name in ("gemini-review.yml", "gemini-review-vertex.yml"):
+    line = next(l for l in (REPO / ".github/workflows" / name).read_text().splitlines() if "| Assessment: " in l)
+    expr = line.split("Assessment: ${{", 1)[1].split("}}", 1)[0]
+
+    def assessment(posted, result, artifact):
+        text = expr.replace("steps.post-review.outputs.assessment", repr(posted)).replace("needs.gemini.result", repr(result))
+        text = text.replace("needs.gemini.outputs.artifact_id", repr(artifact)).replace("||", " or ").replace("&&", " and ")
+        return eval(text.strip())
+
+    got = [assessment("", "success", ""), assessment("", "failure", ""), assessment("", "success", "7"), assessment("approve", "success", "7")]
+    check(f"{name}: only skipped files is not_reviewed; a failed job, or a review that was not posted, is error",
+          got == ["not_reviewed", "error", "error", "approve"], got)
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed or not passed else 0)

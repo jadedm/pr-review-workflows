@@ -16,7 +16,9 @@ so neighbours tend to share a call, and each goes into the first call with
 room for it (first fit). With MAX_CHUNKS=1 it is at most one call with
 skip-and-continue, and the diff is per file: hunks follow their
 files in path order, a skipped file's hunk is still sent if it fits (its listing says
-so), and lock, generated and binary files' hunks are not sent.
+so), and lock, generated and binary files' hunks are not sent. A hunk whose name is not
+in the changed-file list at all, such as a name holding a line break, is sent and
+listed, so no name hides a change.
 
 A pull request controls its file names, contents and symlinks, so a symlink or
 a path resolving outside the checkout or into .git is never read.
@@ -38,6 +40,7 @@ ALL_CHANGED = "all-changed-files.txt"
 DIFF = "pr-diff.txt"
 COVERAGE = "review-coverage.json"
 CHUNKS = "review-chunks"
+NAMED_LIMIT = 50  # skipped files named in the coverage list; the rest are only counted
 
 
 def lines_of(data):
@@ -200,7 +203,9 @@ def plan(caps, work):
     """(chunks, omitted, diff_total_lines)."""
     changed = sorted(read_list(work / CHANGED))
     hunks = split_hunks((work / DIFF).read_bytes())
-    diff_total = sum(len(lines_of(h)) for key, h in hunks.items() if key is None or key in changed)
+    listed = set(read_list(work / ALL_CHANGED))
+    unlisted = sorted(key for key in hunks if key is not None and key not in listed)
+    diff_total = sum(len(lines_of(h)) for key, h in hunks.items() if key is None or key in changed or key in unlisted)
     chunks, omitted = [Chunk(caps)], []
 
     def place(name, code, hunk):
@@ -267,6 +272,8 @@ def plan(caps, work):
         reason = place(name, code, hunk)
         if reason:
             omitted.append({"file": name, "reason": reason})
+    for name in unlisted:
+        diff_only(name, hunks[name], "its name does not match the changed-file list")
     return [c for c in chunks if c.files or c.diff], omitted, diff_total
 
 
@@ -282,9 +289,11 @@ def main(work_dir):
         (d / "diff.txt").write_bytes(b"".join(chunk.diff))
         (d / "files.json").write_text(json.dumps([f["file"] for f in chunk.files]))
     sent = sum(c.diff_lines for c in chunks)
-    filtered = len(read_list(work / ALL_CHANGED)) - len(read_list(work / CHANGED))
-    coverage = {"omitted": omitted, "filtered": filtered, "diff_sent": sent, "diff_total": diff_total,
-                "diff_cut": any(c.diff_cut for c in chunks) or sent < diff_total}
+    changed = set(read_list(work / CHANGED))
+    skipped = sorted(name for name in read_list(work / ALL_CHANGED) if name not in changed)
+    coverage = {"omitted": omitted, "filtered": len(skipped), "filtered_names": skipped[:NAMED_LIMIT],
+                "diff_sent": sent,
+                "diff_total": diff_total, "diff_cut": any(c.diff_cut for c in chunks) or sent < diff_total}
     (work / COVERAGE).write_text(json.dumps(coverage))
     for n, c in enumerate(chunks, 1):
         print(f"Call {n}: {len(c.files)} files, {c.lines} lines, {c.bytes} bytes, diff {c.diff_lines} lines",

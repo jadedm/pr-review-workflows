@@ -44,6 +44,9 @@ case "$*" in
   "iam roles describe"*"value(stage)"*) [ -e "$fix/role_stage" ] && cat "$fix/role_stage" || echo GA; exit 0 ;;
   "iam roles describe"*) f=role_perms ;;
   "iam service-accounts list"*) f=sa_list ;;
+  "iam workload-identity-pools list"*) f=pools ;;
+  "iam workload-identity-pools providers list"*) f=providers ;;
+  "iam service-accounts keys list"*) f=sa_keys ;;
   "projects get-iam-policy"*) f=project_policy ;;
   "iam service-accounts get-iam-policy"*) f=sa_policy ;;
   "projects remove-iam-policy-binding"*) f=project_policy; op=remove ;;
@@ -56,6 +59,7 @@ case "$*" in
     echo "${perms:+$perms;}aiplatform.endpoints.predict" > "$fix/role_perms"
     exit 0 ;;
   "iam roles update"*) echo aiplatform.endpoints.predict > "$fix/role_perms"; echo GA > "$fix/role_stage"; exit 0 ;;
+  *"providers describe"*) [ -e "$fix/provider_exists" ] && exit 0; exit 1 ;;
   *" describe "*) exit 1 ;;
 esac
 if [ "${op:-}" = remove ]; then
@@ -148,6 +152,7 @@ with tempfile.TemporaryDirectory() as tmp:
     OUR_ROLE = "projects/p1/roles/prReviewVertexPredict"
     WIU = "roles/iam.workloadIdentityUser"
     POOL = "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-pr-review"
+    POOL_NAME = "projects/123456789012/locations/global/workloadIdentityPools/github-pr-review"
     M111, M222 = f"{POOL}/attribute.repository_id/111", f"{POOL}/attribute.repository_id/222"
     CLEAN = {
         "roles_list": OUR_ROLE,
@@ -156,6 +161,9 @@ with tempfile.TemporaryDirectory() as tmp:
         # Another account's grant of our role, and someone else's owner grant: not ours, not listed (G12).
         "project_policy": f"{OUR_ROLE},serviceAccount:{SA}\n{OUR_ROLE},serviceAccount:other@p1.iam.gserviceaccount.com\nroles/owner,user:admin@example.com",
         "sa_policy": f"{WIU},{M111}",
+        "pools": POOL_NAME,
+        "providers": f"{POOL_NAME}/providers/github,https://token.actions.githubusercontent.com",
+        "sa_keys": "",
     }
     case_no = [0]
 
@@ -221,7 +229,7 @@ with tempfile.TemporaryDirectory() as tmp:
                role_perms="aiplatform.endpoints.predict;storage.objects.get")
     code, out, calls = run(*base, *sha, "--prune", fix=fixture(**ALL))
     check("G7 --prune without --apply: says it would remove, exit 1, no remove or update call",
-          code == 1 and "--prune with --apply would remove these." in out and not any(w in calls for w in removes)
+          code == 1 and "--prune with --apply would remove these" in out and not any(w in calls for w in removes)
           and len(beyond(out)) == 4, (code, out[-600:], calls))
 
     fx = fixture(**ALL)
@@ -258,7 +266,33 @@ with tempfile.TemporaryDirectory() as tmp:
           code == 0 and beyond(out) == ["none"] and (fx / "role_perms").read_text().strip() == "aiplatform.endpoints.predict"
           and "remove-iam-policy-binding" not in calls, (code, out[-500:], calls))
 
-    for label, name in [("project policy", "project_policy"), ("service account policy", "sa_policy"),
+    BY_HAND = [
+        ("G17 someone can act as any service account in the project", dict(
+            project_policy=f"{CLEAN['project_policy']}\nroles/iam.serviceAccountTokenCreator,user:someone@example.com"),
+         f"user:someone@example.com has roles/iam.serviceAccountTokenCreator on project p1, which covers {SA} (remove by hand)"),
+        ("G18 the service account has a user-created key", dict(sa_keys="abc123"),
+         f"{SA} has a user-created key abc123 (remove by hand)"),
+        ("G19 the pool has another provider", dict(
+            providers=f"{CLEAN['providers']}\n{POOL_NAME}/providers/loose,https://issuer.example.com"),
+         "pool github-pr-review has another provider, loose (remove by hand)"),
+    ]
+    for label, over, line in BY_HAND:
+        code, out, calls = run(*base, *sha, fix=fixture(**over))
+        check(f"{label}: exit 1, named", code == 1 and beyond(out) == [line], (code, beyond(out)))
+        code, out, calls = run(*base, *sha, "--apply", "--prune", fix=fixture(**over))
+        check(f"{label}: --prune --apply leaves it, still exit 1",
+              code == 1 and beyond(out) == [line] and not any(w in calls for w in narrowing), (code, beyond(out), calls))
+    code, out, calls = run(*base, *sha, fix=fixture(providers=f"{POOL_NAME}/providers/github,https://issuer.example.com"))
+    check("G20 our provider trusts another issuer: exit 1, named", code == 1 and beyond(out) == [
+        "provider github trusts issuer https://issuer.example.com, not https://token.actions.githubusercontent.com"], (code, beyond(out)))
+    for verb, over in [("create-oidc", {}), ("update-oidc", {"provider_exists": "yes"})]:
+        code, out, calls = run(*base, *sha, "--apply", fix=fixture(**over))
+        oidc = [l for l in calls.splitlines() if "-oidc" in l]
+        check(f"G20 --apply sets GitHub's issuer on {verb}", len(oidc) == 1 and f" {verb} " in oidc[0]
+              and "--issuer-uri https://token.actions.githubusercontent.com" in oidc[0], oidc)
+
+    for label, name in [("pool list", "pools"), ("provider list", "providers"), ("key list", "sa_keys"),
+                        ("project policy", "project_policy"), ("service account policy", "sa_policy"),
                         ("role list", "roles_list"), ("service account list", "sa_list")]:
         fx = fixture()
         (fx / f"{name}.fail").write_text("")
