@@ -1,0 +1,64 @@
+name: Tests
+
+# Runs this repository's own tests. Not part of the reusable review workflows.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  parser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Gemini reply parser
+        run: python3 scripts/test_gemini_review_parse.py
+      - name: Gemini comment builder
+        run: python3 scripts/test_gemini_review_comment.py
+      - name: Gemini payload caps
+        run: python3 scripts/test_gemini_payload.py
+      - name: Gemini review merge
+        run: python3 scripts/test_gemini_review_merge.py
+      - name: Gemini parallel calls
+        run: python3 scripts/test_gemini_calls.py
+      - name: Gemini provider check
+        run: python3 scripts/test_gemini_provider.py
+      - name: Gemini Vertex workflow
+        run: python3 scripts/test_gemini_vertex_workflow.py
+      - name: Gemini call and post jobs, run folder
+        run: python3 scripts/test_gemini_jobs.py
+      - name: Vertex sign-in cause on the pull request
+        run: python3 scripts/test_vertex_signin_cause.py
+      - name: Safe extras path
+        run: python3 scripts/test_safe_path.py
+      - name: Claude skip notice
+        run: python3 scripts/test_claude_skip.py
+      - name: Claude failure reason
+        run: python3 scripts/test_claude_error.py
+      - name: Claude stack check
+        run: python3 scripts/test_claude_stack.py
+      - name: Who can start a review by comment
+        run: python3 scripts/test_comment_trigger.py
+      - name: Slack step guard
+        run: python3 scripts/test_slack_guard.py
+      - name: Slack webhook off the command line
+        run: python3 scripts/test_slack_notify.py
+      - name: Vertex setup admits release commits only, checks grants
+        run: python3 scripts/test_setup_vertex_wif.py
+      - name: Vertex release check
+        run: python3 scripts/test_check_vertex_wif.py
+      - name: Claude runs on the job's token
+        run: python3 scripts/test_credentials.py
+      - name: Rules from the base branch
+        run: python3 scripts/test_base_file.py
+      - name: Repo protection script
+        run: python3 scripts/test_repo_protection.py
+      - name: README against the workflows
+        run: python3 scripts/test_docs.py
+      - name: Inline comment instructions in the prompt
+        run: python3 scripts/test_inline_prompt.py
+      - name: Pull request diff and coverage rules for Claude
+        run: python3 scripts/test_pr_changes.py
